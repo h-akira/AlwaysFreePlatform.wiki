@@ -238,7 +238,7 @@ oci os object get -bn bucket-afp-logs --name <名前>.log --file -
 | 443 番を全体に開く・閉じる | `https_public` | 入口（ロードバランサー）で、全プロジェクトに一律。80 番はいつも開いている（証明書の取得に使う） |
 | 管理者のローカルのネットワーク | `home_cidrs` | Bastion と、閉じているときの 443 番に効く |
 | VM のシェイプ | `vm_shape`（と `vm_ocpus`・`vm_memory_in_gbs`） | CPU の種類が替わると、全プロジェクトのデプロイし直しが要る（§11.3） |
-| 通知のアドレス | `notification_email` | 新しいアドレスに確認のメールが届く。リンクを開く |
+| 通知のアドレス | `notification_email` | 新しいアドレスに確認のメールが届く。リンクを開く。`budget_amount` を書いているなら、`make base-plan`・`make base-apply` もする（予算のアラートの宛先が変わる） |
 
 どれも、直して `make plan`・`make apply`。
 

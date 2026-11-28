@@ -89,7 +89,7 @@ git submodule add <プロジェクトのリポジトリの URL> app-a
 | `home_cidrs` | 管理者のローカルのネットワーク。DB と VM への保守用の接続口（Bastion）と、公開しないときのアプリは、ここからだけ届く | `curl -s https://ifconfig.me` などでローカルの IP を調べ、`/32` を付ける。家庭の回線で IP が変わったら、直して `make plan`・`make apply` |
 | `https_public` | アプリを一般に公開するか。`false`（既定）なら `home_cidrs` からだけ届く | 入口（ロードバランサー）で、全プロジェクトに一律に効く |
 | `dns_zone` | 基盤のゾーン。各プロジェクトのドメインは `<名前>.<dns_zone>` になる | 自分のドメインの下のサブドメインを 1 つ決める（例: `afp.example.com`）。ほかで使っていない名前にする |
-| `notification_email` | 通知のメールを受けるアドレス（自動のデプロイのビルドとデプロイの成否・週 1 回の DB のダンプの失敗・基盤の監視のアラーム） | 基盤の管理者のアドレス。最初の `make apply` で確認のメールが届く（§3.3） |
+| `notification_email` | 通知のメールを受けるアドレス（自動のデプロイのビルドとデプロイの成否・週 1 回の DB のダンプの失敗・基盤の監視のアラーム・予算のアラート（§3.9）） | 基盤の管理者のアドレス。最初の `make apply` で確認のメールが届く（§3.3） |
 | `projects` | 基盤にデプロイするプロジェクトの一覧。1 つのプロジェクトに 1 項目。最初は空（`[]`）でもよい | プロジェクトの管理者から伝えられたもの |
 | `github_token_secret_id` | 自動のデプロイで GitHub を読むトークンの、Vault のシークレットの OCID。`repository` のあるプロジェクトがあるときだけ要る | §3.6 で手で作る |
 
@@ -105,7 +105,7 @@ git submodule add <プロジェクトのリポジトリの URL> app-a
 
 それぞれの意味と決まりは [プロジェクトをデプロイする](Project-Owner-Guide) の §2。
 
-ほかの変数（どれも省ける）: VM のシェイプ（`vm_shape`。既定は A1。Arm の VM で、Always Free で合計 2 OCPU・12 GB まで）・VM や DB を作る可用性ドメイン（`vm_availability_domain_index`・`availability_domain_index`）・VM だけを作り直すための数（`vm_generation`）など。すべての変数と意味は、基盤のリポジトリの `terraform/main/variables.tf` の `description` にある。
+ほかの変数（どれも省ける）: VM のシェイプ（`vm_shape`。既定は A1。Arm の VM で、Always Free で合計 2 OCPU・12 GB まで）・VM や DB を作る可用性ドメイン（`vm_availability_domain_index`・`availability_domain_index`）・VM だけを作り直すための数（`vm_generation`）など。すべての変数と意味は、基盤のリポジトリの `terraform/main/variables.tf` の `description` にある。予算の額（`budget_amount`）は base のスタックの変数で、§3.9 と `terraform/base/variables.tf` にある。
 
 ### SSH 鍵
 
@@ -132,7 +132,7 @@ flowchart TB
 
 | スタック | 中身 | 消すか |
 |---|---|---|
-| base（`stack-afp-base`） | コンパートメント・Vault・Vault のキー・DNS のゾーン | 消さない（Vault は消しても 7〜30 日残り、その間コンパートメントを消せなくする。ゾーンは作り直すと委任をやり直すことになる） |
+| base（`stack-afp-base`） | コンパートメント・Vault・Vault のキー・DNS のゾーン・予算（`budget_amount` を書いたとき。§3.9） | 消さない（Vault は消しても 7〜30 日残り、その間コンパートメントを消せなくする。ゾーンは作り直すと委任をやり直すことになる） |
 | 本体（`stack-afp-main`） | それ以外のすべて（ネットワーク・ロードバランサー・Bastion・DB・シークレット・バケット・DNS のレコード・VM・DevOps など） | `make destroy` で消して作り直せる |
 
 ```sh
@@ -265,6 +265,22 @@ Created trigger trigger-afp-app-b. Register a webhook in the GitHub repository o
 
 ### 3.9 費用の監視
 
-OCI のコンソールの **Billing & Cost Management → Budgets** で、予算とアラートを作る。基盤は予算を作らない。PAYG に切り替えたら、最初に作っておく。
+費用は、予算（OCI の Budgets）のアラートで見る。
+
+**基盤のコンパートメントの予算**: `terraform.tfvars.json` に `budget_amount`（月の予算の額）を書くと、base のスタックが、基盤のコンパートメント（`compartment-afp-main`）の予算 `budget-afp-main` と、アラートのルール `alertrule-afp-main` を作る。
+
+```json
+  "budget_amount": 1000
+```
+
+- 額は **テナンシの通貨**（請求の通貨）で、整数で書く。1 以上。
+- その月の実際の費用が、予算の額（100%）に達したら、`notification_email` にメールが届く。
+- 基盤のコンパートメントの費用だけを見る。テナンシのほかのリソースの費用は入らないので、基盤の分が増えたことが分かる。
+- 書かなければ、予算は作らない。あとで消せば、`make base-plan`・`make base-apply` で予算も消える。
+- 書いたり変えたりしたら、`make base-plan`・`make base-apply`（本体の `make plan`・`make apply` では変わらない）。
+- 1 つのコンパートメントに作れる予算は 1 つだけ。基盤のコンパートメントに手で予算を作っていたら、先に消す。
+- 予算はテナンシのルートに作られる。base を apply する人に、ルートで予算を扱う権限が要る（テナンシの管理者なら足りる）。
+
+**テナンシ全体の予算**: 基盤は作らない。要るなら、OCI のコンソールの **Billing & Cost Management → Budgets** で手で作る。PAYG に切り替えたら、最初に作っておく。
 
 - 無料枠の外でお金がかかるのは、主に自動のデプロイのビルドの時間と、DNS の問い合わせ（100 万回あたり 0.85 USD ほど）。個人の規模では、どちらも小さい。
