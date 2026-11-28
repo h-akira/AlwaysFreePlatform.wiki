@@ -227,7 +227,7 @@ oci os object get -bn bucket-afp-logs --name <名前>.log --file -
 | いつ | すること |
 |---|---|
 | GitHub のトークンの期限の前 | GitHub でトークンを作り直し（または期限を延ばし）、手で作ったシークレットに新しいバージョンとして入れる（[基盤を立てる](Admin-Setup) の §3.6）。OCID は変わらない |
-| HeatWave の保守のあと（保守の時間帯は、コンソールの DB システムの「保守」で見られる） | `make db-tunnel` で入り `SELECT VERSION();`。MySQL のバージョンが上がっていたら、基盤のリポジトリの `mysql/VERSION`（と、要れば `mysql/heatwave.cnf`）を直して、基盤の新しいバージョンをリリースする。各プロジェクトのローカルの MySQL も合わせる |
+| HeatWave の保守のあと（保守の時間帯は、コンソールの DB システムの「保守」で見られる） | `make db-tunnel` で入り `SELECT VERSION();`。MySQL のバージョンが上がっていたら、基盤のリポジトリの `mysql/VERSION`（と、要れば `mysql/heatwave.cnf`）を直してコミット・push し、`make platform` で VM に入れる（VM はダンプにこのバージョンの `mysql` のイメージを使う）。サンプル（`afp-example-hello`）の `compose.yaml` の `image:` と `mysql/heatwave.cnf` も合わせる。各プロジェクトのローカルの MySQL も合わせる |
 | OCIR が大きくなったら | 古いイメージをコンソールで消す。各プロジェクトの今のバージョンと前のバージョン（`bucket-afp-deploy` の `state/<プロジェクト>.json`）のイメージは残す |
 | 費用 | 予算のアラートと、コンソールの **Cost Analysis** を見る |
 
