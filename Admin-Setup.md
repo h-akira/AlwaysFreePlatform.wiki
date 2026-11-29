@@ -250,6 +250,21 @@ Created trigger trigger-afp-app-b. Register a webhook in the GitHub repository o
    - **Which events**: **Just the push event.**
 3. 登録したら、webhook の **Recent Deliveries** の最初（ping）が緑になっているかを見る。
 
+**値をもう一度見る**（表示を見逃したとき）: 表示は、トリガーを新しく作ったときだけ出る。2 回目からの `make apply` では出ず、出し直す `make` も無い。OCI CLI で取り出す（例は `app-a`）。
+
+```sh
+make outputs    # devops_project_id=..., compartment_id=...
+# Payload URL
+TRIGGER_ID="$(oci devops trigger list --project-id <devops_project_id> --display-name trigger-afp-app-a --all \
+  --query 'data.items[0].id' --raw-output)"
+oci devops trigger get --trigger-id "$TRIGGER_ID" --query 'data."trigger-url"' --raw-output
+# The OCID of the webhook secret (free-form tag afp-webhook=<project>)
+oci vault secret list --compartment-id <compartment_id> --lifecycle-state ACTIVE --all \
+  --query "data[?\"freeform-tags\".\"afp-webhook\"=='app-a'].id | [0]" --raw-output
+```
+
+Secret の値は、出てきた OCID を、上の表示の `oci secrets secret-bundle get ... | base64 -d | pbcopy` の `--secret-id` に入れてコピーする（Secret の値は、トリガーの側からは作ったときにしか取れない）。
+
 ### 3.7 プロジェクトに知らせる
 
 - プロジェクトのドメイン（`make outputs` の `domains`。`<名前>.<dns_zone>`）。DNS は基盤が向けるので、プロジェクトの側ですることは無い。
@@ -261,7 +276,7 @@ Created trigger trigger-afp-app-b. Register a webhook in the GitHub repository o
 
 - ローカルからのデプロイ: プロジェクトのディレクトリを指して `make deploy`（[基盤の運用](Admin-Operations) の §3）。
 - 自動のデプロイ: プロジェクトのリポジトリの `release` に push する。
-- 一通りを確かめるなら、サンプルの [afp-example-hello](../../afp-example-hello) をデプロイする（設定のディレクトリに `hello/` として置く。§2）。`projects` に `hello` の項目を足して `make plan`・`make apply` してから、`make deploy`。`https://hello.<dns_zone>/` で開ける。
+- 一通りを確かめるなら、サンプルの [afp-example-hello](../../afp-example-hello) をデプロイする（設定のディレクトリに `hello/` として置く。§2）。`projects` に `hello` の項目を足して `make plan`・`make apply` し、起動スクリプトが終わったのを確かめてから（[基盤の運用](Admin-Operations) の §2「足すとき」）、`make deploy`。`https://hello.<dns_zone>/` で開ける。
 
 ### 3.9 費用の監視
 

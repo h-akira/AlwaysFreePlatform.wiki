@@ -34,6 +34,14 @@
 
 `build:` のあるサービスが 1 つも無い。自分のイメージを少なくとも 1 つ、`build:` でビルドする。
 
+### `only one service may join the afp network, not: ...` と言われた
+
+`afp` ネットワークに入れたサービスが 2 つ以上ある。ブラウザからの要求を受けるサービスだけを `afp` に入れ、ほかのサービスは `default` でやり取りする（[プロジェクトをデプロイする](Project-Owner-Guide) の §4）。
+
+### `service ... may not be called ... on the afp network (taken by ...)` と言われた
+
+`afp` の上の名前（`afp` に入れたサービスの名前・エイリアス・`container_name`）が、ほかのプロジェクトの名前（`taken by project ...`）か、入口の `caddy`（`taken by the entrance caddy`）と同じ。`may not be called` の後ろの名前に当たるもの（サービスの名前・エイリアス・`container_name` のどれか）を変える（[プロジェクトをデプロイする](Project-Owner-Guide) の §4）。
+
 ### イメージのビルドが失敗した
 
 イメージは VM の CPU の種類（今の既定は arm64）向けにビルドする。Dockerfile が amd64 だけのツールやイメージを使っていないかを確かめる。ローカルで `docker build --platform linux/arm64 .` と `--platform linux/amd64` を試すとよい。ビルドに失敗したときは、本番は前のバージョンのまま変わらない。
@@ -89,6 +97,10 @@ git push --atomic origin HEAD:release v1.2.4
 - 要求を受けるサービスが `afp` ネットワークに入っていて、エイリアスが `${AFP_PROJECT}` になっているか。
 - アプリが、基盤の管理者に伝えたポート（省けば 8080）で待ち受けているか。
 - コンテナが落ちていないか（`restart:` を書いていないと、落ちたまま止まる）。
+
+### 内部のサービスに、ときどき（またはいつも）つながらない・知らない相手につながる
+
+要求を受けるサービスから、内部のサービスをサービスの名前（`api`・`redis` など）で引いていないか。`afp` の上にほかのプロジェクトの同じ名前のサービスがあると、そちらにつながる（自分のサービスが止まっている間は、そちらにつながる）。[プロジェクトをデプロイする](Project-Owner-Guide) の §4 のとおり、`default` の上のプロジェクト固有のエイリアス（`app-a-redis` など）で引く。
 
 ## DB
 

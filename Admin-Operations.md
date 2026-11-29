@@ -33,10 +33,16 @@
 
 ### 足すとき
 
-1. `projects` に 1 項目足し、`make plan`・`make apply`。
-2. 外部のサービスの API キーなどの秘密の値があれば、先に Vault に手で作り、OCID を `secrets` に書いておく（[基盤を立てる](Admin-Setup) の §3.5）。
-3. ドメイン（`make outputs` の `domains`）と、443 番を公開しているかを知らせる。
-4. 最初のバージョンをデプロイする（§3。自動のデプロイなら `release` に push する）。
+1. `projects` に 1 項目足し、`make plan`。plan の終わり（足す・変える・消すリソースの一覧）を読む。例は `app-a` を足すとき。
+   - 足されるもの: `oci_dns_rrset.project["app-a"]`・`module.secrets.random_password.project_db["app-a"]`・`module.secrets.random_id.project["app-a"]`・`module.secrets.oci_vault_secret.project["app-a"]`。`generate` があれば、名前ごとに `module.secrets.random_password.generated["app-a/<名前>"]`。`repository` があれば、`module.devops` の DevOps のパイプラインとステージの 6 つ（名前に `["app-a"]` が付く）。
+   - 変わるもの: `module.storage.oci_objectstorage_object.afp_json`（プロジェクトの一覧のファイル。作り直しになる）と、それに続く `module.vm.terraform_data.ready`。
+   - **止めるもの**: VM（`oci_core_instance`）・DB システム（`oci_mysql_mysql_db_system`）・ほかのプロジェクトの `["<名前>"]` のリソースに、作り直し（`must be replaced`）か削除（`destroy`）が出たとき。apply せずに、`terraform.tfvars.json` を見直す。
+2. `make apply`。
+   - 終わりに表示される起動スクリプトの ID で `make command-result ID=<ID>` を実行し、成功して、結果の `projects: ...` に足したプロジェクトが入っていることを確かめる。プロジェクトの DB とユーザ・入口の振り分けは、この起動スクリプトが作る。終わる前にデプロイすると、DB に入れない。
+   - `repository` があれば、webhook の値が表示される（[基盤を立てる](Admin-Setup) の §3.6）。
+3. 外部のサービスの API キーなどの秘密の値があれば、先に Vault に手で作り、OCID を `secrets` に書いておく（[基盤を立てる](Admin-Setup) の §3.5）。
+4. ドメイン（`make outputs` の `domains`）と、443 番を公開しているかを知らせる。
+5. 2 の起動スクリプトが終わってから、最初のバージョンをデプロイする（§3。自動のデプロイなら `release` に push する）。
 
 ### 変えるとき
 

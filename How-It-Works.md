@@ -38,7 +38,7 @@ flowchart TB
 - **Run Command**: VM のエージェントが約 4 分ごとにコマンドを取りに来るので、送ってから始まるまで最大約 5 分かかる。デプロイ・ロールバック・バックアップ・`make platform` は、どれもこれで VM に届く。
 - **VM の権限**: VM そのものに OCI の権限（インスタンス・プリンシパル）を与えてあり、VM はそれで Vault・バケット・OCIR・OCI Logging・OCI Monitoring を使う。鍵やパスワードを VM に置かずに済む。
 - **Resource Manager**: Terraform を OCI の側で実行し、作ったリソースの記録（state）を預かる。ローカルに state を置かない。
-- **ロードバランサー（NLB）**: 外からの入口。HTTP と HTTPS を、そのまま VM の Caddy に通す。証明書は Caddy が持つ。アプリには、利用者の IP がそのまま見える。VM そのものは外から届かない場所（プライベートなネットワーク）にある。
+- **ロードバランサー（NLB）**: 外からの入口。HTTP と HTTPS を、そのまま VM の Caddy に通す。証明書は Caddy が持つ。Caddy には、利用者の IP がそのまま届く（NLB は送信元を書き換えない）。アプリへの接続の相手は Caddy なので、アプリは利用者の IP を `X-Forwarded-For` で受ける（[プロジェクトをデプロイする](Project-Owner-Guide) の §4）。VM そのものは外から届かない場所（プライベートなネットワーク）にある。
 - **OCI DNS**: 基盤のゾーンに、プロジェクトごとの A レコード（`<名前>.<ゾーン>` → ロードバランサーの公開 IP）を `make apply` が作る。IP が変わっても、`make apply` がレコードを直す。ゾーンは、親のドメインの DNS から一度だけ委任してある（[基盤を立てる](Admin-Setup) の §3.1）。
 - **OCI DevOps と通知**: 自動のデプロイを使うプロジェクトだけに、パイプラインを作る。ビルドとデプロイの成否と、週 1 回のダンプの失敗・基盤の監視のアラーム（§6）は、OCI Notifications が基盤の通知先（トピック `topic-afp-devops`。`notification_email` のアドレス）にメールする。
 

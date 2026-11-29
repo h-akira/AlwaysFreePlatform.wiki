@@ -6,7 +6,8 @@
 
 | エラーメッセージ | 原因と直し方 |
 |---|---|
-| `cannot list stacks (is the OCI CLI session valid?)` など、CLI のエラー | OCI CLI のセッションが切れた。`oci session refresh`、だめなら `oci session authenticate` |
+| `The config file at ~/.oci/config is invalid`（`fingerprint`・`key_file`・`user` などが `missing`）のあとに、`cannot list stacks ...` など | `OCI_CLI_PROFILE`・`OCI_CLI_AUTH` を、このターミナルで設定していない（新しいターミナルを開いたときなど）。OCI CLI は `[DEFAULT]` のプロファイルを、API キーの認証で読もうとする。`export OCI_CLI_PROFILE=afp OCI_CLI_AUTH=security_token`（[基盤を立てる](Admin-Setup) の §1）。`oci session refresh` では直らない |
+| `cannot list stacks (is the OCI CLI session valid?)` など、CLI のエラー | 上の行に当たらなければ、OCI CLI のセッションが切れた。`oci session refresh`、だめなら `oci session authenticate` |
 | `latest plan (...) is not of terraform/ as it is now` / `latest job is not a successful plan` | plan のあとに `terraform/` が変わった、または最新のジョブが成功した plan でない。`make plan` からやり直す |
 | `DNS zone "..." not found` | base のスタックにゾーンがまだ無い、または `dns_zone` の値が base を作ったときと違う。`make base-plan`・`make base-apply` を実行する |
 | `terraform.tfvars.json not found` | `platform/` の親に設定のファイルが無い。場所が違うなら `AFP_CONFIG_DIR` で指す |

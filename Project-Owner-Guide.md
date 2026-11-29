@@ -41,6 +41,9 @@
 | 生成するシークレット（`generate`） | 基盤（ランダムに作る） | OCI Vault | 何でもよく、アプリの中だけで使う秘密の値 | `EXAMPLE_SIGNING_KEY`（署名鍵など） |
 | 手で作るシークレット（`secrets`） | 外部のサービスなど（発行された値） | OCI Vault（基盤の管理者が手で作る） | 外部のサービスが決めた秘密の値 | `EXAMPLE_API_KEY`（API キーなど） |
 
+- 生成するシークレットの値は、32 文字のランダムな文字列。英大文字・英小文字・数字・記号（`!@#$%&*()-_=+[]{}<>:?`）が、それぞれ 1 文字以上入る。記号が入るので、URL・シェル・設定ファイルに埋め込むときはエスケープする（§3 の `AFP_DB_PASSWORD` と同じ）。
+- 長さや文字の種類は選べない。別の形が要るなら（決まった長さの鍵・16 進数など）、アプリの中でこの値から導く（例: SHA-256 にかける）か、手で作るシークレットにする。
+
 例: 外部のサービスの API キーを `EXAMPLE_API_KEY` として使う。
 
 1. 外部のサービスの画面でキーを発行する。
@@ -77,6 +80,14 @@ DB を使わないアプリなら、`AFP_DB_*` は書かなくてよい。
 ### アプリ
 
 - **HTTP を、§2 のポート（省けば 8080）で待ち受ける**。`127.0.0.1` でなく `0.0.0.0` で待ち受ける。HTTPS は基盤の入口（Caddy）が受けるので、アプリは HTTP だけでよい。
+- **入口の Caddy がするのは、HTTPS を受けて（証明書を含む）、ドメインでアプリに送ることだけ**。入口の設定はプロジェクトごとには変えられない。次のことが要るなら、プロジェクトの側でする（アプリの中か、要求を受けるサービスを nginx などにして、その中）。Caddy の既定に任せない。
+  - リクエストの大きさの上限
+  - パスごとの回数の制限（ログインの試行など）
+  - セキュリティのヘッダ（`Strict-Transport-Security` など）
+- **利用者の IP は、ヘッダ `X-Forwarded-For` で受ける**。アプリへの接続の相手は入口の Caddy なので、接続の送信元の IP は Caddy のもの。Caddy は `X-Forwarded-For`（利用者の IP）・`X-Forwarded-Proto`（`https`）・`X-Forwarded-Host`（`app-a.afp.example.com`）を付ける。Caddy には信頼するプロキシを設定していないので、外から来た同じ名前のヘッダは捨てて付け直す。だから、ブラウザからは偽れない。
+  - フレームワークの「プロキシの後ろにいる」設定は、プロキシを 1 段として使う（書き方はフレームワークの文書を見る）。
+  - `afp` ネットワーク（下）のアドレスの範囲と Caddy の IP は決まっていない（Docker が選ぶ）。送り元の IP で Caddy を見分けることはできないので、「どの送り元も 1 段のプロキシとして信じる」設定にする。
+  - `afp` ネットワークの上のほかのコンテナ（ほかのプロジェクトの要求を受けるサービス）は、Caddy を通らずにアプリに要求を送れ、そのときはヘッダを偽れる。
 - **環境で変わる値は、すべて環境変数で受ける**（§3）。
 - **テーブルはアプリが作る**（起動時のマイグレーションなど）。基盤はマイグレーションに関わらない。
 - **イメージは amd64 と arm64 のどちらでもビルドできるように作る**。基盤の VM の CPU の種類は、取れる VM によって替わる（今の既定は arm64）。
@@ -112,6 +123,11 @@ networks:                                        # 必須: この形のまま
 
 1. **ブラウザからの要求を受けるサービスを 1 つ決め、そのサービスだけを `afp` ネットワークに入れ、プロジェクトの名前（`${AFP_PROJECT}`）をエイリアスにする**。`afp` ネットワークは基盤が用意する Docker のネットワークで、入口の Caddy はここを通して `<プロジェクトの名前>:<ポート>` に要求を送る。
    - `afp` ネットワークには全プロジェクトの要求を受けるサービスが集まる。ほかのサービス（`redis` など）まで入れると、名前がぶつかって別のプロジェクトのコンテナにつながりうる。
+   - **`afp` に入れたサービスから内部のサービスを引くときは、サービスの名前ではなく、`default` の上に付けたプロジェクト固有のエイリアス（例: `app-a-redis`）を使う**（下の「足してよいもの」の例）。Docker Compose は、サービスが入るすべてのネットワークで、サービスの名前を引ける名前にする。だから `afp` に入れたサービスから `redis` を引くと、ほかのプロジェクトが `afp` に入れた `redis` という名前のサービスも候補になり、どれが返るかは決まらない（自分の `redis` が止まっている間は、そちらにつながる）。パスワードやトークンが、ほかのプロジェクトのコンテナへ流れうる。
+   - **ほかのプロジェクトの名前や `caddy` を、`afp` の上の名前にしない**。`afp` の上の名前は、`afp` に入れたサービスの名前・エイリアス・`container_name`（どれも Docker の DNS で引ける）。入口の Caddy の行き先に混ざる。
+   - 基盤は、デプロイのときに次を断る。
+     - `afp` に入るサービスが 2 つ以上: `<project>: only one service may join the afp network, not: <names>`
+     - `afp` の上の名前が、ほかのプロジェクトの名前か `caddy`: `<project>: service <service> may not be called <name> on the afp network (taken by project <other>)`（`caddy` のときは `(taken by the entrance caddy)`）
 2. **自分で作るイメージは、`build:` と `image: ${AFP_IMAGE_PREFIX}/<名前>:${AFP_TAG}` を書く**。基盤は `build:` のあるサービスだけを、VM の CPU の種類向けにビルドし、OCIR に置く。`build:` のサービスが 1 つも無ければ、デプロイは断られる。
 3. **各サービスに `mem_limit` を書く**。VM のメモリは全プロジェクトで分け合う。
 4. **環境で変わる値は `${変数}` で受け、ファイルに書かない**。だから `compose.afp.yaml` は公開してもよい。
@@ -119,7 +135,30 @@ networks:                                        # 必須: この形のまま
 足してよいもの:
 
 - **`healthcheck`（任意）**: 書かなくてもよい。**書いてあれば、基盤はデプロイのときに、そのコンテナが healthy になるまで待つ**（最大 5 分。§7.5）。アプリが起動して答えられるようになったら成功するように書く（例：サンプルの `/health`）。
-- **内部用のサービス**（`redis` など、公開のイメージをそのまま使うもの）: `build:` を書かずに `image: redis:7-alpine` のように書く。`afp` ネットワークには入れず、compose の既定のネットワークでやり取りする。この場合、要求を受けるサービスの `networks:` には `default: {}` も書く。
+- **内部用のサービス**（`redis` など、公開のイメージをそのまま使うもの）: `build:` を書かずに `image: redis:7-alpine` のように書く。`afp` ネットワークには入れず、compose の既定のネットワーク（`default`）でやり取りする。この場合、要求を受けるサービスの `networks:` には `default: {}` も書く。内部のサービスには、`default` の上で `<プロジェクトの名前>-<役割>` のエイリアスを付け、要求を受けるサービスからはその名前で引く（上の「守ること」の 1）。エイリアスは `${AFP_PROJECT}-redis` とも書けるが、アプリに渡す接続先の文字列と揃えやすいので、名前をそのまま書く（`app-a-redis`）のを勧める。
+
+  ```yaml
+  services:
+    web:
+      build: .
+      image: ${AFP_IMAGE_PREFIX}/web:${AFP_TAG}
+      environment:
+        CACHE_URL: redis://app-a-redis:6379   # not redis://redis:6379
+      mem_limit: 128m
+      networks:
+        afp:
+          aliases: ["${AFP_PROJECT}"]
+        default: {}
+    redis:
+      image: redis:7-alpine
+      mem_limit: 64m
+      networks:
+        default:
+          aliases: ["app-a-redis"]
+  networks:
+    afp:
+      external: true
+  ```
 - アプリが独自に使う環境変数（`BASE_URL: https://${AFP_DOMAIN}`・`APP_VERSION: ${AFP_TAG}` など）。
 
 気を付けること:
@@ -137,8 +176,12 @@ networks:                                        # 必須: この形のまま
 本番と同じイメージを、本番と同じバージョン・同じ設定の MySQL で動かして確かめる。本番の DB は MySQL HeatWave（§9）。
 
 - ローカル用の compose のファイル（`compose.yaml`）を、`compose.afp.yaml` とは別に置く。サンプルは `afp-example-hello` の `compose.yaml`（アプリと MySQL を一緒に動かし、`AFP_*` の値をローカルで決めて渡す）。
-- MySQL のバージョンは、本体のリポジトリの `mysql/VERSION`。
+- MySQL のバージョンは、本体のリポジトリの `mysql/VERSION`（例: `26.10.0`）。この値をそのまま、公式の `mysql` のイメージのタグにする（`image: mysql:26.10.0`）。
 - 本番に揃える設定は `mysql/heatwave.cnf`（タイムゾーン・既定の照合順序など、振る舞いが変わる設定）。自分のリポジトリにコピーし、MySQL のコンテナに読ませる。
+- **DB の名前に `_` があると**（プロジェクトの名前の `-` は `_` になる。`app-a` → `app_a`）、公式の `mysql` のイメージが `MYSQL_DATABASE`・`MYSQL_USER` で作るユーザは、その DB を使えない（`ERROR 1044 (42000): Access denied for user 'app_a'@'%' to database 'app_a'`）。イメージは `_` を `\_` にして権限を付けるが、`heatwave.cnf` の `partial_revokes = ON` では `\` もそのままの文字になり、別の名前（`app\_a`）への権限になるため。
+  - サンプルは、初期化の SQL `mysql/init/01-grant.sql`（`` GRANT ALL PRIVILEGES ON `hello`.* TO 'hello'@'%'; ``）を置き、`compose.yaml` の MySQL のサービスの `volumes:` で `./mysql/init:/docker-entrypoint-initdb.d:ro` として読ませ、完全な名前で権限を付け直している。写すときは、SQL の DB とユーザの名前を自分のもの（`app_a`）に変える。
+  - 初期化の SQL は、データのボリュームが空のとき（最初の起動）だけ流れる。すでに起動したことがあるなら、`docker compose down -v` でデータを消してから起動し直す。
+  - 本番では起きない（基盤が、エスケープしない完全な名前で権限を付ける）。
 
 ```sh
 docker compose up --build    # reads compose.yaml, not compose.afp.yaml
@@ -152,6 +195,7 @@ docker compose up --build    # reads compose.yaml, not compose.afp.yaml
 
 - 受け入れられた直後や、初めてのデプロイの直後は、証明書が取れるまで少しかかる（数分〜十数分）。
 - 基盤のゾーンの外のドメイン（自分で持っている `example.net` など）では受けられない。
+- `http://app-a.afp.example.com/`（80 番）は、Caddy が自動で `https://`（443 番）へ転送する。アプリで転送しなくてよい。
 
 ## 7. 新しいバージョンをデプロイする
 
@@ -240,8 +284,20 @@ git push --atomic origin HEAD:release v1.2.3
 - **バージョン名は、`release` の先頭のコミットに付いた `v` で始まるタグ**。無い、または 2 つ以上あると、ビルドは失敗する。
 - **`release` とタグは 1 回の push で送る**（`--atomic`）。別々に送ると、タグが届く前にビルドが始まり、バージョン名が見つからないことがある。タグをあとから送っても、ビルドはやり直されない。
 - **1 つずつリリースする**。前のデプロイの成否が分かるまで、次をリリースしない。続けてリリースすると、どちらのバージョンが本番に残るかは決まらない。
-- OCI のコンソールからビルドのパイプラインを手で実行したとき（Start manual run）は、その時点の `release` の先頭のコミットを、そこに付いた `v` で始まるタグのバージョンとしてビルドし直し、デプロイする（タグやほかのブランチは選べない）。
+- OCI のコンソールからビルドのパイプラインを手で実行したとき（Start manual run）は、その時点の `release` の先頭のコミットを、そこに付いた `v` で始まるタグのバージョンとしてビルドし直し、デプロイする。
+  - 手で実行する画面の **Show advanced options** では、ほかのブランチやコミットも選べる（OCI の文書）。選ぶと、基盤はそのコミットに付いた `v` で始まるタグのバージョンとしてビルドし、デプロイする（`release` の先頭かは見ない）。出すのは `release` の先頭だけにするので、ここは選ばずに実行する。
 - 出してから入れ替わるまで、数分〜十数分かかる。
+
+**同じバージョンを出し直す**: ビルドやデプロイが一時的な理由（ネットワーク・基盤の保守など）で失敗し、コードを変えずにもう一度出したいとき。`release` が同じコミットのままでは push しても何も起きず（`Everything up-to-date`）、タグだけを push してもビルドは始まらない。同じコミットに 2 つ目の `v` で始まるタグを付けると、ビルドは `has several tags v*` で失敗する。次のどれかを使う。
+
+| 方法 | 誰が | すること | バージョン名 | 気を付けること |
+|---|---|---|---|---|
+| ビルドのパイプラインを手で実行する（**ふつうはこれ**） | 基盤の管理者 | OCI のコンソールで、プロジェクトのビルドのパイプラインを開き、Start manual run（詳しい設定は変えない） | `release` の先頭のコミットに付いたタグ（同じ名前で上書き） | 先頭のコミットに `v` で始まるタグがちょうど 1 つ付いていること |
+| 空のコミットで出し直す | プロジェクトの管理者 | `git commit --allow-empty -m "release v1.2.4"`、`git tag v1.2.4`、`git push --atomic origin HEAD:release v1.2.4` | 新しい名前（`v1.2.4`） | 前の名前（`v1.2.3`）は、もう使えない |
+| ローカルからデプロイする（§7.2） | 基盤の管理者 | そのコミットを手元に取り出し、`make deploy PROJECT=app-a DIR=../app-a TAG=v1.2.3` | 同じ名前で上書き | ビルドするのは手元のディレクトリの中身。コミットしていない変更も入るので、きれいな状態で出す |
+
+- 同じバージョン名で出し直しても、§8 の `make rollback` の戻り先（前のバージョン）は変わらない。
+- `make rollback` は「前のバージョン」を出すもので、同じバージョンを出し直すものではない。2 回続ければ今のバージョンに戻るが、その間は前のバージョンが動き、DB のダンプも 2 回取られるので、出し直しには使わない。
 
 ### 7.4 切り替える
 
@@ -282,6 +338,9 @@ git push --atomic origin HEAD:release v1.2.3
 - **接続の数を小さくする**（接続プールで数本まで）。接続の上限は全プロジェクトで共有している。
 - **文字コードは `utf8mb4`、既定の照合順序は `utf8mb4_ja_0900_as_cs_ks`**。濁点・半濁点・ひらがなとカタカナ・大文字と小文字・小書きの文字（「ゃ」と「や」）を区別し、全角と半角だけを同じとみなす。並び順は日本語の順。テーブルや列ごとに替えるのは自由。
 - **時刻の既定は UTC**。
+- **接続は TLS で行う**。MySQL の既定の認証（`caching_sha2_password`）は、サーバがそのユーザのパスワードを覚えていないとき（DB の再起動の直後・パスワードを設定し直したあとなど）に、完全な認証をする。TLS なしでは、そのときドライバに追加のライブラリが要り（PyMySQL なら `cryptography`）、無いと接続に失敗する。TLS の上なら要らない。この失敗は、ローカルで最初に動かしたときには出ず、DB の再起動のあとに初めて出ることがある。
+  - PyMySQL なら `ssl={"check_hostname": False}` を渡す（下の例）。PyMySQL 1.2.0 以降は何も渡さなくても TLS を試すが、版に頼らずに明示する。`ssl` を渡すと、TLS が使えないときは平文に戻らずに失敗する。ほかのドライバや ORM でも TLS を必須にする（書き方はその文書を見る）。
+  - この書き方は、サーバの証明書を検証しない（DB は基盤のネットワークの中からしか届かず、基盤は検証のための CA を配っていない）。
 - **MySQL のバージョンは、OCI の保守のたびに最新へ上がる**（HeatWave の Always Free の性質）。上がったときは基盤の管理者が知らせる。ローカルの MySQL のバージョンを合わせ、テストを再実行する。
 - ほかの DB（PostgreSQL など）との違いは、本体のリポジトリの `docs/references/mysql-notes.md` にまとめてある。
 
@@ -333,6 +392,7 @@ def migrate() -> None:
         host=os.environ["AFP_DB_HOST"], port=int(os.environ.get("AFP_DB_PORT", "3306")),
         user=os.environ["AFP_DB_USER"], password=os.environ["AFP_DB_PASSWORD"],
         database=os.environ["AFP_DB_NAME"], autocommit=True,
+        ssl={"check_hostname": False},  # always TLS; the certificate is not verified
     )
     with db, db.cursor() as cur:
         # Lock names are server-wide and the DB is shared: prefix the DB name.
@@ -358,6 +418,31 @@ def migrate() -> None:
 アプリの起動の最初に `migrate()` を呼び、例外が出たらそのまま終了する（リクエストを受けない）。
 
 - **1 つのファイルには、DDL（`CREATE`・`ALTER`・`DROP`）を 1 文だけ書く**。MySQL の DDL は 1 文ごとに確定し、取り消せない。2 文目で失敗すると 1 文目だけが残り、記録が無いので、次の起動でまた 1 文目から流して失敗する。
+- **ツールを使うときは、ツールの単位に読み替える**。「1 つのファイル」は、ツールが 1 つとして記録する単位（Alembic ならリビジョン）。**1 つのリビジョンに DDL を 1 つだけ** 書く。
+  - Alembic は、MySQL ではリビジョンごとに流し、終わってから `alembic_version` を書き換える。リビジョンの途中の DDL で失敗すると、それまでの DDL は残り、記録は前のリビジョンのまま。次の起動で同じリビジョンを頭から流し、残った DDL で失敗する。`transaction_per_migration` などの設定では防げない（MySQL の DDL は取り消せない）。
+  - **同時に流さないためのロックは、ツールに組み込みが無ければ自分で取る**。Alembic には無い。ロックが無いと、2 つのコンテナが同時に起動したときに片方が失敗する。Alembic なら、`env.py` で上の例と同じ `GET_LOCK` を取る。
+
+    ```python
+    # env.py (online mode): take the same lock as migrate.py above.
+    def run_migrations_online() -> None:
+        connectable = engine_from_config(
+            config.get_section(config.config_ini_section, {}),
+            prefix="sqlalchemy.", poolclass=pool.NullPool,
+        )
+        with connectable.connect() as connection:
+            # Lock names are server-wide and the DB is shared: prefix the DB name.
+            # NullPool closes the connection on exit, which frees the lock too.
+            lock = f"{connection.engine.url.database}.migrate"
+            got = connection.exec_driver_sql("SELECT GET_LOCK(%s, 60)", (lock,)).scalar()
+            connection.commit()  # Alembic must not see an open transaction
+            if got != 1:
+                raise RuntimeError("another process holds the migration lock")
+            context.configure(connection=connection, target_metadata=target_metadata)
+            with context.begin_transaction():
+                context.run_migrations()
+    ```
+
+  - `connection.commit()` を省かない。省くと、Alembic は開いたままのトランザクションを外のものとみなして自分ではコミットせず、最後のリビジョンの記録が残らない。次の起動で同じリビジョンをまた流して失敗する。
 - **流したファイルは書き換えない**。直すときは、番号の大きいファイルを足す。
 - **列を消す・名前を変える変更は、バージョンを分ける**。ロールバックしても DB は戻らないので（§8）、前のバージョンが新しい DB でも動くようにする。例：新しい列を足して使い始めるバージョンを出し、古い列を消すのは次のバージョンにする。
 - ローカルの MySQL（§5）で、一度流したあとにもう一度起動して何も起きないこと、番号を 1 つずつ足したときに足した分だけ流れることを確かめてからデプロイする。
