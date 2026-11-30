@@ -135,6 +135,23 @@ networks:                                        # 必須: この形のまま
 足してよいもの:
 
 - **`healthcheck`（任意）**: 書かなくてもよい。**書いてあれば、基盤はデプロイのときに、そのコンテナが healthy になるまで待つ**（最大 5 分。§7.5）。アプリが起動して答えられるようになったら成功するように書く（例：サンプルの `/health`）。
+
+  間隔は、**起動している間は短く、起動した後は長くする**のを勧める。
+
+  ```yaml
+      healthcheck:
+        test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"]
+        interval: 5m          # after startup
+        timeout: 5s
+        retries: 3
+        start_period: 5m      # same as the platform's deploy wait limit
+        start_interval: 10s   # during startup
+  ```
+
+  - 基盤が結果を使うのは、デプロイで待つときだけ。起動した後に何度確かめても、基盤は何もしない。
+  - ヘルスチェックのたびにアプリや Web サーバがアクセスログを出すと、そのログも基盤に送られる。10 秒間隔のままだと、サービス 1 つで 1 日に約 8,600 行になり、見たいログが埋もれる（5 分間隔なら約 290 行）。
+  - **`start_period` は 5 分にする**。起動が `start_period` より長くかかると、次の確認は `interval`（5 分）後になり、アプリが正しくてもデプロイが時間切れで失敗することがある。`start_period` を書かないと、最初の確認が 5 分後になる。
+  - `start_period` の間の失敗は `retries` に数えないので、起動できないアプリのデプロイは、5 分たってから失敗になる。
 - **内部用のサービス**（`redis` など、公開のイメージをそのまま使うもの）: `build:` を書かずに `image: redis:7-alpine` のように書く。`afp` ネットワークには入れず、compose の既定のネットワーク（`default`）でやり取りする。この場合、要求を受けるサービスの `networks:` には `default: {}` も書く。内部のサービスには、`default` の上で `<プロジェクトの名前>-<役割>` のエイリアスを付け、要求を受けるサービスからはその名前で引く（上の「守ること」の 1）。エイリアスは `${AFP_PROJECT}-redis` とも書けるが、アプリに渡す接続先の文字列と揃えやすいので、名前をそのまま書く（`app-a-redis`）のを勧める。
 
   ```yaml
