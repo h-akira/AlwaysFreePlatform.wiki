@@ -1,6 +1,7 @@
 **[AlwaysFreePlatform](Home)**
 
 - [仕組み](How-It-Works)
+- [性能と容量の目安](Performance)
 
 **プロジェクトの管理者**
 
